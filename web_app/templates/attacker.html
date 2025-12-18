@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Attacker Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+</head>
+<body>
+    <header>
+        <h1>Attacker Dashboard</h1>
+        <a href="/logout" class="btn btn-warning" style="float: right; margin-right: 20px;">Logout</a>
+    </header>
+    <div class="container">
+        <div class="card" style="border-left: 5px solid #e74c3c;">
+            <h2>Traffic Generator (Interference)</h2>
+            <p>Simulate high-bandwidth download traffic (TCP) to congest the network.</p>
+            
+            <div style="margin: 20px 0;">
+                <button id="btn-start" class="btn btn-danger" onclick="controlAttack('start')">Start Download (Attack)</button>
+                <button id="btn-stop" class="btn btn-primary" onclick="controlAttack('stop')">Stop Download</button>
+            </div>
+            
+            <div style="background: #eee; padding: 15px; border-radius: 5px;">
+                <strong>Status:</strong> <span id="status-text">Idle</span>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Network Impact</h2>
+            <div class="stats-grid">
+                <div class="stat-box">
+                    <div class="stat-label">My Throughput</div>
+                    <div class="stat-value" id="val-tput">--</div>
+                    <div class="stat-label">Mbps</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-label">Total Network Load (S2 Uplink)</div>
+                    <div class="stat-value" id="val-load">--</div>
+                    <div class="stat-label">Mbps</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+
+        // Listen to attacker metrics
+        socket.on('attacker_metrics', function(data) {
+            document.getElementById('val-tput').innerText = data.throughput_mbps.toFixed(2);
+        });
+
+        // Listen to link metrics to show "Impact"
+        socket.on('link_metrics', function(data) {
+            // Try to find S2 (dpid=2) uplink throughput
+            // In topology.py: s2-eth2 (to s1) and s2-eth3 (to s3) are uplinks.
+            // We sum them up to show total load leaving the access switch.
+            let totalBps = 0;
+            if (data['2']) {
+                if (data['2']['2']) totalBps += data['2']['2'].tx_bps;
+                if (data['2']['3']) totalBps += data['2']['3'].tx_bps;
+            }
+            
+            const mbps = totalBps / 1000000;
+            document.getElementById('val-load').innerText = mbps.toFixed(2);
+        });
+
+        function controlAttack(action) {
+            fetch('/api/attack/' + action, { method: 'POST' })
+                .then(response => response.json())
+                .then(data => {
+                    const statusText = document.getElementById('status-text');
+                    if (action === 'start') {
+                        statusText.innerText = 'Downloading (Attacking)...';
+                        statusText.style.color = '#e74c3c';
+                    } else {
+                        statusText.innerText = 'Idle';
+                        statusText.style.color = '#333';
+                    }
+                });
+        }
+    </script>
+</body>
+</html>

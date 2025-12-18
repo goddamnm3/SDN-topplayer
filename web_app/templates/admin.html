@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Admin Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <style>
+        /* Topology Map Styles */
+        .topo-map {
+            position: relative;
+            height: 300px;
+            background: #f8f9fa;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+        .node {
+            position: absolute;
+            width: 60px;
+            height: 60px;
+            background: #34495e;
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            z-index: 2;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .node.host { background: #2980b9; border-radius: 5px; width: 80px; height: 40px; }
+        .node.server { background: #8e44ad; border-radius: 5px; width: 80px; height: 40px; }
+        
+        /* Positions */
+        #h_player { top: 120px; left: 20px; }
+        #h_attacker { top: 200px; left: 20px; }
+        #s2 { top: 150px; left: 200px; }
+        #s1 { top: 150px; left: 600px; }
+        #s3 { top: 250px; left: 400px; }
+        #h_server { top: 150px; left: 800px; }
+
+        /* Links (SVG Lines) */
+        .links-svg {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            z-index: 1;
+        }
+        .link-line {
+            stroke: #bdc3c7;
+            stroke-width: 4;
+        }
+        .link-label {
+            font-size: 12px;
+            fill: #e74c3c;
+            font-weight: bold;
+            background: white;
+        }
+        
+        .event-log {
+            height: 150px;
+            overflow-y: auto;
+            background: #333;
+            color: #0f0;
+            padding: 10px;
+            font-family: monospace;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Admin Dashboard</h1>
+        <a href="/logout" class="btn btn-warning" style="float: right; margin-right: 20px;">Logout</a>
+    </header>
+    <div class="container">
+        <!-- Topology Map -->
+        <div class="card">
+            <h2>Network Topology & Real-time Load</h2>
+            <div class="topo-map">
+                <svg class="links-svg">
+                    <!-- Path A: s2 -> s1 -->
+                    <line x1="230" y1="180" x2="630" y2="180" class="link-line" id="link-s2-s1" />
+                    <text x="430" y="170" class="link-label" id="label-s2-s1">-- Mbps</text>
+                    
+                    <!-- Path B: s2 -> s3 -> s1 -->
+                    <line x1="230" y1="180" x2="430" y2="280" class="link-line" id="link-s2-s3" />
+                    <text x="300" y="240" class="link-label" id="label-s2-s3">-- Mbps</text>
+                    
+                    <line x1="430" y1="280" x2="630" y2="180" class="link-line" id="link-s3-s1" />
+                    <text x="530" y="240" class="link-label" id="label-s3-s1">-- Mbps</text>
+                    
+                    <!-- Host Links -->
+                    <line x1="60" y1="140" x2="230" y2="180" class="link-line" />
+                    <line x1="60" y1="220" x2="230" y2="180" class="link-line" />
+                    <line x1="630" y1="180" x2="840" y2="170" class="link-line" />
+                </svg>
+                
+                <div class="node host" id="h_player">Player</div>
+                <div class="node host" id="h_attacker">Attacker</div>
+                <div class="node" id="s2">S2 (Access)</div>
+                <div class="node" id="s3">S3 (Slow)</div>
+                <div class="node" id="s1">S1 (Core)</div>
+                <div class="node server" id="h_server">Server</div>
+            </div>
+        </div>
+
+        <!-- Policy Control -->
+        <div class="card">
+            <h2>QoS Policy Control</h2>
+            <div style="margin-bottom: 15px;">
+                Current Policy: <span id="current-policy" style="font-weight: bold; font-size: 1.2em; color: #2980b9;">Unknown</span>
+            </div>
+            <div style="display: flex; gap: 10px; margin-bottom: 20px;">
+                <button class="btn btn-success" onclick="setPolicy('player_high')">Player High Priority</button>
+                <button class="btn btn-primary" onclick="setPolicy('balanced')">Balanced</button>
+                <button class="btn btn-danger" onclick="setPolicy('attacker_high')">Attacker High Priority</button>
+            </div>
+            
+            <h3>Event Log</h3>
+            <div class="event-log" id="event-log">
+                <div>System initialized...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+
+        function logEvent(msg) {
+            const log = document.getElementById('event-log');
+            const entry = document.createElement('div');
+            entry.innerText = `[${new Date().toLocaleTimeString()}] ${msg}`;
+            log.appendChild(entry);
+            log.scrollTop = log.scrollHeight;
+        }
+
+        socket.on('link_metrics', function(data) {
+            // Update Topology Labels
+            // Mapping: 
+            // s2-s1: s2 port 2 (Path A)
+            // s2-s3: s2 port 3 (Path B)
+            // s3-s1: s3 port 2
+            
+            if (data['2']) {
+                if (data['2']['2']) {
+                    const mbps = (data['2']['2'].tx_bps / 1000000).toFixed(2);
+                    document.getElementById('label-s2-s1').textContent = `${mbps} Mbps`;
+                    // Color code congestion
+                    document.getElementById('link-s2-s1').style.stroke = mbps > 8 ? '#e74c3c' : '#bdc3c7';
+                }
+                if (data['2']['3']) {
+                    const mbps = (data['2']['3'].tx_bps / 1000000).toFixed(2);
+                    document.getElementById('label-s2-s3').textContent = `${mbps} Mbps`;
+                    document.getElementById('link-s2-s3').style.stroke = mbps > 4 ? '#e74c3c' : '#bdc3c7';
+                }
+            }
+            if (data['3'] && data['3']['2']) {
+                const mbps = (data['3']['2'].tx_bps / 1000000).toFixed(2);
+                document.getElementById('label-s3-s1').textContent = `${mbps} Mbps`;
+            }
+        });
+
+        function setPolicy(mode) {
+            fetch('/api/policy', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode: mode })
+            })
+            .then(response => response.json())
+            .then(data => {
+                document.getElementById('current-policy').innerText = data.mode;
+                logEvent(`Policy switched to: ${data.mode}`);
+                alert('Policy switched to: ' + data.mode);
+            });
+        }
+        
+        // Initial fetch
+        fetch('/api/policy')
+            .then(res => res.json())
+            .then(data => {
+                document.getElementById('current-policy').innerText = data.mode;
+            });
+    </script>
+</body>
+</html>

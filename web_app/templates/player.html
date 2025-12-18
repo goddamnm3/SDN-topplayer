@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Player Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <script src="{{ url_for('static', filename='js/simple_chart.js') }}"></script>
+    <style>
+        .metric-big { font-size: 3em; font-weight: bold; color: #2c3e50; }
+        .metric-unit { font-size: 0.5em; color: #7f8c8d; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Player Dashboard</h1>
+        <a href="/logout" class="btn btn-warning" style="float: right; margin-right: 20px;">Logout</a>
+    </header>
+    <div class="container">
+        <!-- Control Panel -->
+        <div class="card">
+            <h2>Game Controls</h2>
+            <div style="display: flex; align-items: center; gap: 20px;">
+                <button id="btn-start" class="btn btn-success" onclick="controlGame('start')">Start Game</button>
+                <button id="btn-stop" class="btn btn-danger" onclick="controlGame('stop')">Stop Game</button>
+                <div id="status-indicator" class="status-indicator status-off"></div>
+                <span id="status-text">Status: Idle</span>
+            </div>
+        </div>
+
+        <!-- Real-time Metrics -->
+        <div class="card">
+            <h2>Real-time Metrics</h2>
+            <div class="stats-grid">
+                <div class="stat-box">
+                    <div class="stat-label">Estimated FPS</div>
+                    <div class="metric-big" id="val-fps">--<span class="metric-unit"></span></div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-label">Latency (RTT)</div>
+                    <div class="stat-value" id="val-rtt">--</div>
+                    <div class="stat-label">ms</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-label">Packet Loss</div>
+                    <div class="stat-value" id="val-loss">--</div>
+                    <div class="stat-label">%</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-label">Jitter</div>
+                    <div class="stat-value" id="val-jitter">--</div>
+                    <div class="stat-label">ms</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-label">Throughput</div>
+                    <div class="stat-value" id="val-tput">--</div>
+                    <div class="stat-label">Mbps</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts -->
+        <div class="card">
+            <h3>FPS History</h3>
+            <canvas id="chart-fps"></canvas>
+        </div>
+        <div class="card">
+            <h3>Latency (RTT) History</h3>
+            <canvas id="chart-rtt"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        const chartFps = new SimpleLineChart('chart-fps', 'FPS', '#2ecc71');
+        const chartRtt = new SimpleLineChart('chart-rtt', 'RTT (ms)', '#e74c3c');
+
+        socket.on('player_metrics', function(data) {
+            // Update Text Metrics
+            document.getElementById('val-fps').innerText = data.fps_est.toFixed(0);
+            document.getElementById('val-rtt').innerText = data.rtt_ms.toFixed(1);
+            document.getElementById('val-loss').innerText = data.loss_pct.toFixed(1);
+            document.getElementById('val-jitter').innerText = data.jitter_ms.toFixed(2);
+            document.getElementById('val-tput').innerText = data.throughput_mbps.toFixed(1);
+
+            // Update Charts
+            chartFps.addData(data.fps_est);
+            chartRtt.addData(data.rtt_ms);
+            
+            // Visual Alert for Low FPS
+            const fpsBox = document.getElementById('val-fps').parentElement;
+            if (data.fps_est < 30) {
+                fpsBox.style.backgroundColor = '#ffcccc';
+            } else {
+                fpsBox.style.backgroundColor = '#ecf0f1';
+            }
+        });
+
+        function controlGame(action) {
+            fetch('/api/game/' + action, { method: 'POST' })
+                .then(response => response.json())
+                .then(data => {
+                    const statusText = document.getElementById('status-text');
+                    const indicator = document.getElementById('status-indicator');
+                    
+                    if (action === 'start') {
+                        statusText.innerText = 'Status: Game Running';
+                        indicator.className = 'status-indicator status-on';
+                    } else {
+                        statusText.innerText = 'Status: Stopped';
+                        indicator.className = 'status-indicator status-off';
+                    }
+                });
+        }
+    </script>
+</body>
+</html>
